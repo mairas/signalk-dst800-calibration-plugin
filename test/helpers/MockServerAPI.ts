@@ -11,6 +11,7 @@ import type { ServerAPI } from '@signalk/server-api'
 export interface MockServerAPI {
   statuses: string[]
   errors: string[]
+  loggedErrors: string[]
   debugged: string[]
   /** Every delta the plugin handed to `handleMessage`. */
   deltas: unknown[]
@@ -30,6 +31,7 @@ export function createMockServerAPI(configuration: unknown = {}): MockServerAPI 
   const mock: MockServerAPI = {
     statuses: [],
     errors: [],
+    loggedErrors: [],
     debugged: [],
     deltas: [],
     storedOptions: { configuration },
@@ -50,6 +52,9 @@ export function createMockServerAPI(configuration: unknown = {}): MockServerAPI 
     },
     debug(message: string) {
       mock.debugged.push(message)
+    },
+    error(message: string) {
+      mock.loggedErrors.push(message)
     },
     savePluginOptions(options: object, callback: (error: Error | null) => void) {
       const failure = mock.saveError

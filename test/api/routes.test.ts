@@ -271,6 +271,43 @@ describe('REST API', () => {
   })
 
   describe('devices', () => {
+    it('logs a sources failure once but keeps the stack of every occurrence in debug', async () => {
+      start()
+      const failure = new Error('sources unavailable')
+      vi.spyOn(app.asServerAPI(), 'getPath').mockImplementation(() => {
+        throw failure
+      })
+
+      const response = await call('get', '/api/devices')
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ candidates: [] })
+      await call('get', '/api/devices')
+
+      expect(app.debugged).toEqual([failure.stack, failure.stack])
+      expect(app.loggedErrors).toEqual([failure.message])
+    })
+
+    it('bounds distinct errors per minute and reports a persistent failure again', async () => {
+      start()
+      let message = 'failure 1'
+      vi.spyOn(app.asServerAPI(), 'getPath').mockImplementation(() => {
+        throw new Error(message)
+      })
+
+      for (let i = 1; i <= 12; i++) {
+        message = `failure ${String(i)}`
+        await call('get', '/api/devices')
+      }
+      expect(app.loggedErrors).toHaveLength(10)
+      expect(app.loggedErrors[9]).toBe('failure 10')
+
+      message = 'failure 1'
+      await vi.advanceTimersByTimeAsync(60_000)
+      await call('get', '/api/devices')
+      expect(app.loggedErrors).toHaveLength(11)
+      expect(app.loggedErrors[10]).toBe('failure 1')
+    })
+
     it('lists only the devices heard speaking Airmar’s protocol', async () => {
       app.sources = sourcesTree([DST, { ...DST, address: 40, uniqueNumber: 9, modelId: 'X' }])
       start()
