@@ -25,6 +25,9 @@ export type { DeviceKey, PluginConfig, HealthResponse } from './types.js'
 
 export const PLUGIN_ID = 'signalk-airmar-dst-config'
 
+const ERROR_WINDOW_MS = 60_000
+const MAX_ERRORS_PER_WINDOW = 10
+
 /**
  * Configuration schema shown in the Signal K admin UI.
  *
@@ -71,8 +74,26 @@ export default function plugin(app: ServerAPI): Plugin {
   let simulateTimer: ReturnType<typeof setInterval> | null = null
   let stopTelemetry: (() => void) | null = null
 
+  // A failing bus handler can report on every frame, even with a different
+  // message each time. Bound both the server log and the set of messages.
+  const reported = new Set<string>()
+  let windowEnd = 0
   const report = (error: unknown): void => {
-    app.debug(error instanceof Error ? (error.stack ?? error.message) : String(error))
+    try {
+      const message = error instanceof Error ? error.message || error.name : String(error)
+      app.debug(error instanceof Error ? (error.stack ?? message) : message)
+      const now = performance.now()
+      if (now >= windowEnd) {
+        reported.clear()
+        windowEnd = now + ERROR_WINDOW_MS
+      }
+      if (reported.size < MAX_ERRORS_PER_WINDOW && !reported.has(message)) {
+        reported.add(message)
+        app.error(message)
+      }
+    } catch {
+      // A logging failure must not escape into the bus handler.
+    }
   }
 
   const publish = (event: ServerEvent): void => {
@@ -173,6 +194,7 @@ export default function plugin(app: ServerAPI): Plugin {
     start() {
       runtime?.close()
       stopTelemetry?.()
+      windowEnd = 0
       const bus = createBus(app)
       runtime = new ConsoleRuntime({
         bus,
